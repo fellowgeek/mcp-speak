@@ -1,5 +1,6 @@
 import os
 import sys
+from concurrent.futures import Future
 from pathlib import Path
 
 # Auto-re-execute using .venv python if available and not already inside a virtualenv
@@ -32,6 +33,11 @@ from speak_server import (
 
 
 class TestSpeakServer(unittest.TestCase):
+
+    def setUp(self):
+        voices = patch("speak_server.installed_say_voices", return_value={"en": "Samantha", "hi": "Lekha"})
+        voices.start()
+        self.addCleanup(voices.stop)
 
     def test_load_config_defaults(self):
         config = load_config()
@@ -77,7 +83,7 @@ class TestSpeakServer(unittest.TestCase):
     def test_say_engine(self, mock_run):
         engine = SayEngine()
         engine.speak("Hello world")
-        mock_run.assert_called_once_with(["say", "Hello world"], check=True)
+        mock_run.assert_called_once_with(["say", "-v", "Samantha", "--", "Hello world"], check=True)
 
     @patch("subprocess.run")
     def test_omnivoice_single_pass_synthesis_and_cleanup(self, mock_run):
@@ -127,6 +133,7 @@ class TestSpeakServer(unittest.TestCase):
         config = {
             "engine": "omnivoice",
             "persona": "agent_smith",
+            "language": "hi",
             "fallback_to_say": True,
             "voice_designs": {
                 "agent_smith": {"instruct": "male, low pitch", "speed": 1.0}
@@ -136,7 +143,7 @@ class TestSpeakServer(unittest.TestCase):
         engine._get_model = MagicMock(side_effect=RuntimeError("Model load failed"))
         engine.speak("Fallback test message. Complete sentence.")
         mock_run.assert_called_once_with(
-            ["say", "Fallback test message. Complete sentence."], check=True
+            ["say", "-v", "Lekha", "--", "Fallback test message. Complete sentence."], check=True
         )
 
     @patch("subprocess.run")
@@ -145,9 +152,9 @@ class TestSpeakServer(unittest.TestCase):
         execution_order = []
 
         def slow_playback(cmd, check=True):
-            execution_order.append(f"start:{cmd[1]}")
+            execution_order.append(f"start:{cmd[-1]}")
             time.sleep(0.05)
-            execution_order.append(f"end:{cmd[1]}")
+            execution_order.append(f"end:{cmd[-1]}")
 
         mock_run.side_effect = slow_playback
 
@@ -216,6 +223,7 @@ class TestSpeakServer(unittest.TestCase):
             # Verify generate was called with voice_clone_prompt
             mock_model.generate.assert_called_once_with(
                 text="Testing cloned speech synthesis.",
+                language="en",
                 voice_clone_prompt=mock_prompt,
                 speed=1.05,
             )
@@ -284,6 +292,7 @@ class TestSpeakServer(unittest.TestCase):
             # Voice design instruct should be used
             mock_model.generate.assert_called_once_with(
                 text="Hello there.",
+                language="en",
                 instruct="male, sarcastic, low pitch",
                 speed=1.0,
             )
@@ -332,7 +341,7 @@ class TestSpeakServer(unittest.TestCase):
         """Verify SayEngine invokes 'say' when user is not in a meeting."""
         engine = SayEngine()
         engine.speak("Hello world")
-        mock_run.assert_called_once_with(["say", "Hello world"], check=True)
+        mock_run.assert_called_once_with(["say", "-v", "Samantha", "--", "Hello world"], check=True)
 
     @patch("speak_server.is_in_meeting", return_value=True)
     @patch("subprocess.run")
@@ -379,11 +388,21 @@ class TestSpeakServer(unittest.TestCase):
         """Verify background speech worker skips calling engine.speak if in a meeting."""
         mock_engine = MagicMock()
         with patch("speak_server.engine", mock_engine), patch("speak_server.is_in_meeting", return_value=True):
-            event = threading.Event()
-            speech_queue.put(("Test meeting message", event))
-            event.wait(timeout=2.0)
-            self.assertTrue(event.is_set())
+            completion = Future()
+            speech_queue.put(("Test meeting message", completion))
+            completion.result(timeout=2.0)
             mock_engine.speak.assert_not_called()
+
+    def test_blocking_tool_reports_missing_native_voice(self):
+        with patch("speak_server.engine", SayEngine("fa")), patch("speak_server.is_in_meeting", return_value=False):
+            with self.assertRaisesRegex(RuntimeError, "Persian"):
+                speak("سلام")
+
+    def test_split_into_chunks_multilingual(self):
+        for text, first in (("第一句话。第二句话！", "第一句话。"), ("آماده‌ای؟ شروع کنیم.", "آماده‌ای؟"),
+                            ("पहला वाक्य। दूसरा वाक्य।", "पहला वाक्य।")):
+            with self.subTest(text=text):
+                self.assertEqual(split_into_chunks(text, min_chars=2)[0], first)
 
     def test_split_into_chunks_basic(self):
         text = "First sentence here. Second sentence follows. Third sentence is at the end."
@@ -548,7 +567,7 @@ class TestSpeakServer(unittest.TestCase):
         message = "Sentence one will fail. Sentence two is never reached."
         engine.speak(message)
 
-        mock_run.assert_called_once_with(["say", message], check=True)
+        mock_run.assert_called_once_with(["say", "-v", "Samantha", "--", message], check=True)
 
 
 if __name__ == "__main__":

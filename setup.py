@@ -7,6 +7,8 @@ import subprocess
 import shutil
 from pathlib import Path
 
+from speech_preferences import LANGUAGES, VERBOSITY, installed_say_voices, speech_guidance
+
 PROJECT_DIR = Path(__file__).parent.resolve()
 PERSONAS_DIR = PROJECT_DIR / "personas"
 VOICES_DIR = PROJECT_DIR / "voices"
@@ -75,7 +77,7 @@ def get_interactive_choice_key(options, prompt_text, default_key="1"):
         choice = default_key
     return choice
 
-def update_project_config(engine: str, persona_key: str, device: str = None):
+def update_project_config(engine: str, persona_key: str, device: str = None, language="en", verbosity="balanced"):
     config_path = PROJECT_DIR / "config.json"
     data = {}
     if config_path.exists():
@@ -85,6 +87,8 @@ def update_project_config(engine: str, persona_key: str, device: str = None):
         except Exception:
             data = {}
 
+    data["language"] = language
+    data["verbosity"] = verbosity
     data["engine"] = engine
     data["persona"] = persona_key
     if device:
@@ -242,6 +246,8 @@ def main():
     parser.add_argument("--tool", help="Target tool choice (1: Antigravity, 2: Claude Desktop, 3: Claude CLI, 4: Cursor, 5: Windsurf, 6: Codex Desktop, 7: Codex CLI, 8: All)")
     parser.add_argument("--target", help="Custom target agent instructions file path (e.g. AGENTS.md)")
     parser.add_argument("--engine", choices=["omnivoice", "say"], help="TTS engine choice (omnivoice or say)")
+    parser.add_argument("--language", choices=LANGUAGES, help="Speech language ID (default: en)")
+    parser.add_argument("--verbosity", choices=VERBOSITY, help="Speech detail (default: balanced)")
     parser.add_argument("--device", choices=["auto", "mps", "cuda", "cpu"], help="Hardware device for OmniVoice (auto, mps, cuda, cpu)")
     parser.add_argument("--persona", help="Persona file name (e.g. agent_smith.md or agent_smith)")
     parser.add_argument("--name", help="User's name for personalized address")
@@ -292,6 +298,38 @@ def main():
             ENGINE_MAP, "\nSelect Text-to-Speech Engine:", default_key="1"
         )
 
+    languages = list(LANGUAGES)
+    if selected_engine == "say":
+        try:
+            voices = installed_say_voices()
+        except (OSError, subprocess.CalledProcessError) as error:
+            parser.error(f"Could not list macOS voices: {error}. Select OmniVoice or check macOS speech settings.")
+        languages = [code for code in languages if code in voices]
+        if not languages:
+            parser.error("No matching macOS voices found. Install a system voice or select OmniVoice.")
+
+    language = args.language or "en"
+    if not args.language and not args.non_interactive:
+        print("\nSelect a speech language:")
+        for number, code in enumerate(languages, 1):
+            print(f"  [{number}] {LANGUAGES[code]} ({code})")
+        default = "en" if "en" in languages else languages[0]
+        numbers = {str(i): code for i, code in enumerate(languages, 1)}
+        while True:
+            choice = input(f"Enter number or language ID [{default}]: ").strip().lower() or default
+            language = numbers.get(choice, choice)
+            if language in languages:
+                break
+            print("Choose a language from the list.")
+    if language not in languages:
+        parser.error(f"No installed macOS voice for {LANGUAGES[language]}. Install a matching voice or select OmniVoice.")
+
+    verbosity = args.verbosity or "balanced"
+    if not args.verbosity and not args.non_interactive:
+        choices = {str(i): (f"{mode.title()} — {rule}", mode)
+                   for i, (mode, rule) in enumerate(VERBOSITY.items(), 1)}
+        _, verbosity = get_interactive_choice(choices, "\nSelect speech verbosity:", default_key="2")
+
     # Ensure voices directory exists
     VOICES_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -327,7 +365,7 @@ def main():
         persona_key_name = persona_file.stem
 
     # Update project configuration
-    update_project_config(selected_engine, persona_key_name, args.device)
+    update_project_config(selected_engine, persona_key_name, args.device, language, verbosity)
 
     # 4. Determine User Name
     user_name = args.name
@@ -337,6 +375,7 @@ def main():
     # Read base guidelines
     base_guidelines_file = PERSONAS_DIR / "base_guidelines.md"
     base_content = base_guidelines_file.read_text() if base_guidelines_file.exists() else ""
+    base_content += "\n*   " + speech_guidance(language, verbosity)
     persona_content = persona_file.read_text() if persona_file.exists() else ""
 
     # Assemble full content
@@ -367,6 +406,8 @@ def main():
     for wp in written_prompt_paths:
         print(f"   • {wp}")
     print(f"✅ Configured TTS Engine: {selected_engine.upper()} (Saved to config.json)")
+
+    print(f"✅ Speech: {LANGUAGES[language]} / {verbosity}")
 
     # 5. Automatically inject MCP Server Config into tool configuration files / CLI
     updated_configs = []

@@ -670,7 +670,7 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
                         </div>
                         <h3 class="font-display text-lg font-bold text-white uppercase mb-2">Execute Setup Wizard</h3>
                         <p class="text-[#94a3b8] text-base mb-6 leading-relaxed">
-                            Launches the interactive setup wizard to select your TTS engine, configure agent personas, set execution permissions, and create your Python virtual environment.
+                            Choose your engine, persona, speech language, and verbosity. OmniVoice offers 27 languages, including Persian (Farsi). With macOS say, setup lists matching voices installed on your Mac.
                         </p>
                     </div>
 
@@ -1079,6 +1079,49 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
                                 </div>
                             </div>
 
+                            <div>
+                                <label for="speech-language" class="block font-mono text-xs text-[#94a3b8] mb-1.5">Speech language</label>
+                                <select id="speech-language" onchange="generateContent()" class="w-full bg-[#10121a] border border-[#252b3d] rounded p-3 text-sm text-white focus:border-[#ffb000]">
+                                    <option value="en" selected>English</option>
+                                    <option value="arb">Arabic (Standard)</option>
+                                    <option value="bn">Bengali</option>
+                                    <option value="zh">Chinese (Mandarin)</option>
+                                    <option value="nl">Dutch</option>
+                                    <option value="fr">French</option>
+                                    <option value="de">German</option>
+                                    <option value="el">Greek</option>
+                                    <option value="he">Hebrew</option>
+                                    <option value="hi">Hindi</option>
+                                    <option value="id">Indonesian</option>
+                                    <option value="it">Italian</option>
+                                    <option value="ja">Japanese</option>
+                                    <option value="ko">Korean</option>
+                                    <option value="ms">Malay</option>
+                                    <option value="fa">Persian (Farsi)</option>
+                                    <option value="pl">Polish</option>
+                                    <option value="pt">Portuguese</option>
+                                    <option value="ru">Russian</option>
+                                    <option value="es">Spanish</option>
+                                    <option value="sv">Swedish</option>
+                                    <option value="ta">Tamil</option>
+                                    <option value="th">Thai</option>
+                                    <option value="tr">Turkish</option>
+                                    <option value="uk">Ukrainian</option>
+                                    <option value="ur">Urdu</option>
+                                    <option value="vi">Vietnamese</option>
+                                </select>
+                            </div>
+
+                            <div>
+                                <label for="speech-verbosity" class="block font-mono text-xs text-[#94a3b8] mb-1.5">Spoken detail</label>
+                                <select id="speech-verbosity" onchange="generateContent()" class="w-full bg-[#10121a] border border-[#252b3d] rounded p-3 text-sm text-white focus:border-[#ffb000]">
+                                    <option value="concise">Concise · One sentence</option>
+                                    <option value="balanced" selected>Balanced · Two to four sentences</option>
+                                    <option value="talkative">Talkative · Most user-facing output</option>
+                                </select>
+                            </div>
+
+                            <p class="text-sm text-[#94a3b8]">Apply these choices to your local engine during setup with <code id="speech-flags"></code>.</p>
                             <div class="flex items-center gap-3 pt-1">
                                 <input type="checkbox" id="include-base" checked onchange="generateContent()" class="w-4 h-4 rounded bg-[#0d0f15] border-[#252b3d] text-[#ffb000] focus:ring-0 cursor-pointer accent-[#ffb000]" />
                                 <label for="include-base" class="text-sm font-semibold text-white cursor-pointer select-none">
@@ -1162,8 +1205,13 @@ You have access to \`speak\` (blocking) and \`speak_non_blocking\` (returns imme
     3. **Responses:** If the user asks a question, always speak the answer.
 * **Voice Constraints:**
     * **No Code/Logs:** NEVER read out raw code, file paths, or stack traces.
-    * **Conciseness:** Keep spoken messages between 2-4 sentences.
     * **Proactivity:** Don't wait for permission to speak; use it naturally to keep the user informed.`;
+
+        const verbosityGuidance = {
+            "concise": "Give one short sentence per update, question, or answer.",
+            "balanced": "Keep spoken updates and answers to two to four sentences.",
+            "talkative": "Speak most user-facing output, including explanations, decisions, and final answers. Break longer replies into natural passages."
+        };
 
         const personas = {
             senior: {
@@ -1474,6 +1522,10 @@ You have access to \`speak\` (blocking) and \`speak_non_blocking\` (returns imme
             }
 
             finalContent += personas[currentPersona].content;
+            const language = document.getElementById('speech-language');
+            const verbosity = document.getElementById('speech-verbosity').value;
+            finalContent += `\n\nWrite the message for each speech tool call in ${language.selectedOptions[0].textContent}. ${verbosityGuidance[verbosity]} Keep raw code, file paths, and logs out of speech.`;
+            document.getElementById('speech-flags').textContent = `--language ${language.value} --verbosity ${verbosity}`;
 
             const name = document.getElementById('user-name').value.trim();
             if (name) {

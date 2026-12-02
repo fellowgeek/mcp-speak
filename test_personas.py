@@ -73,6 +73,9 @@ def play_persona_sample(
 
     text = custom_text if custom_text else SAMPLE_PHRASES.get(persona_key, "Hello! This is a voice test.")
 
+    if not custom_text:
+        config["language"] = "en"  # Built-in audition phrases are English.
+
     if custom_voice_file:
         voice_mode = f"Custom Audio ({custom_voice_file})"
     elif engine_type == "omnivoice":
@@ -96,7 +99,7 @@ def play_persona_sample(
             prompt = model.create_voice_clone_prompt(ref_audio=custom_voice_file)
             engine._voice_clone_prompts[persona_key] = prompt
     else:
-        engine = SayEngine()
+        engine = SayEngine(config["language"])
 
     engine.speak(text)
     print("✓ Finished playback.\n")

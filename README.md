@@ -16,9 +16,9 @@ This is a Model Context Protocol (MCP) server that provides text-to-speech capab
 - **3-Tier Robust Voice Pipeline:** Seamlessly falls back: `Cloned Voice (.wav)` ➔ `Voice Design (instruct)` ➔ `macOS native say`.
 - **Pipelined Audio Streaming & Sentence Chunking:** Splits long messages into natural sentence chunks, beginning audio playback immediately on the first chunk while actively synthesizing subsequent chunks in the background to dramatically slash Time-to-First-Audio (TTFA).
 - **Consistent Neural Speech:** Caches cloned voice prompts across chunks to maintain uniform vocal timbre and expression throughout playback.
-- **Interactive Setup Wizard:** Run `python3 setup.py` to choose your TTS engine (OmniVoice or macOS `say`), select agent personas, and generate instruction files (`AGENTS.md`, `GEMINI.md`, `CLAUDE.md`, `.cursorrules`).
+- **Interactive Setup Wizard:** Run `python3 setup.py` to choose your TTS engine (OmniVoice or macOS `say`), spoken language, verbosity, and persona, and generate instruction files (`AGENTS.md`, `GEMINI.md`, `CLAUDE.md`, `.cursorrules`).
 - **Sequential Speech Queue:** Strict FIFO queue ensures multiple non-blocking speech calls never talk over each other.
-- **Automatic Fallback:** Seamlessly falls back to native macOS `say` if neural models cannot be loaded.
+- **Automatic Fallback:** Uses a matching native macOS voice when neural synthesis fails and the voice is installed.
 - **Auto-Provisioning Virtual Environment:** Uses `run.sh` to automatically create a local `.venv` (Python 3.12) and install dependencies.
 - **Blocking & Non-Blocking Support:** Choose between waiting for speech to finish (`speak`) or continuing immediately (`speak_non_blocking`).
 - **Meeting Awareness & Audio Suppression:** Automatically checks `~/.in-meeting`; if set to `active`, speech playback is suppressed to prevent interrupting calls. Normal playback resumes when `inactive` or absent. This feature works perfectly with the ["In Meeting" app](https://github.com/fellowgeek/in-meeting).
@@ -40,13 +40,27 @@ This is a Model Context Protocol (MCP) server that provides text-to-speech capab
    python3 setup.py
    ```
 
+### Speech language and verbosity
+
+Enter a number or language ID at the wizard’s language prompt. English (`en`) is the default. The 27 OmniVoice choices are English (`en`), Arabic (Standard) (`arb`), Bengali (`bn`), Chinese (Mandarin) (`zh`), Dutch (`nl`), French (`fr`), German (`de`), Greek (`el`), Hebrew (`he`), Hindi (`hi`), Indonesian (`id`), Italian (`it`), Japanese (`ja`), Korean (`ko`), Malay (`ms`), Persian (Farsi) (`fa`), Polish (`pl`), Portuguese (`pt`), Russian (`ru`), Spanish (`es`), Swedish (`sv`), Tamil (`ta`), Thai (`th`), Turkish (`tr`), Ukrainian (`uk`), Urdu (`ur`), Vietnamese (`vi`). [OmniVoice language catalog](https://github.com/k2-fsa/OmniVoice/blob/master/docs/languages.md)
+
+With macOS `say`, the wizard offers languages with a matching local voice. OmniVoice’s native fallback also requires a matching voice. Run `say -v '?'` to inspect the Mac’s voice inventory.
+
+| Mode | What you hear |
+|---|---|
+| Concise | One short sentence per update, question, or answer. |
+| Balanced (default) | Two to four sentences for updates and answers. |
+| Talkative | Most user-facing output, including explanations, decisions, and final answers. |
+
+Setup writes these preferences to `config.json` and the selected agent instructions. The agent composes speech in the chosen language and at the requested length. The engine reads the supplied message. Raw code, paths, and logs stay in writing. Rerun setup and restart your MCP client to apply changes.
+
 ### Non-Interactive Setup (CLI Options)
 
 You can also run `setup.py` with command-line flags for automated provisioning:
 
 ```bash
 # Example: Configure all tools with OmniVoice on MPS using the Neutral Mainframe persona
-python3 setup.py --non-interactive --tool 8 --engine omnivoice --device mps --persona neutral_mainframe --name "Mr. Reed"
+python3 setup.py --non-interactive --tool 8 --engine omnivoice --device mps --language fa --verbosity talkative --persona neutral_mainframe --name "Mr. Reed"
 
 # Example: Configure Cursor locally with macOS say and Sarcastic Senior
 python3 setup.py --tool 4 --engine say --persona sarcastic_senior --local
@@ -56,6 +70,8 @@ python3 setup.py --tool 4 --engine say --persona sarcastic_senior --local
 |---|---|---|
 | `--tool` | `1`-`8` | `1`: Antigravity, `2`: Claude Desktop, `3`: Claude CLI, `4`: Cursor, `5`: Windsurf, `6`: Codex Desktop, `7`: Codex CLI, `8`: All |
 | `--engine` | `omnivoice`, `say` | Select text-to-speech engine |
+| `--language` | Language ID, e.g. `fa` | Spoken language (default English, `en`) |
+| `--verbosity` | `concise`, `balanced`, `talkative` | Amount of user-facing content spoken (default balanced) |
 | `--device` | `auto`, `mps`, `cuda`, `cpu` | Compute device for OmniVoice neural synthesis |
 | `--persona` | Persona key (e.g. `neutral_mainframe`) | Persona prompt name |
 | `--name` | String (e.g. `"Mr. Reed"`) | User name for personalized agent address |
@@ -129,6 +145,8 @@ The server loads configuration from `config.json` at startup:
 ```json
 {
   "engine": "omnivoice",
+  "language": "en",
+  "verbosity": "balanced",
   "persona": "neutral_mainframe",
   "device": "auto",
   "voices_dir": "voices",
@@ -264,7 +282,7 @@ AI agents (Google Antigravity, Claude Code, Claude Desktop, Cursor, Windsurf, Co
 ### How Prompts Are Built
 
 Every agent prompt consists of:
-1. **Base Guidelines** ([`personas/base_guidelines.md`](personas/base_guidelines.md)): Voice-first protocol and brevity constraints.
+1. **Base Guidelines** ([`personas/base_guidelines.md`](personas/base_guidelines.md)): Voice-first protocol, supplemented during setup with your speech preferences.
 2. **Chosen Persona** ([`personas/`](personas/)): Personality quirks, tone, and strict execution boundaries.
 3. **Name Personalization** (Optional): Addressing the user naturally by name.
 

@@ -39,7 +39,7 @@ This document provides the complete catalog of modular agent personas, voice des
 
 When configuring an AI agent (such as Google Antigravity, Claude Code, Cursor, Windsurf, or Codex), prompt files are assembled by combining two core components:
 
-1. **Base Guidelines** ([`personas/base_guidelines.md`](personas/base_guidelines.md)): Establishes when the agent must speak (`speak` vs `speak_non_blocking`), voice brevity constraints (2-4 sentences), and the rule against reading raw code or file paths aloud.
+1. **Base Guidelines** ([`personas/base_guidelines.md`](personas/base_guidelines.md)): Establishes when the agent must speak (`speak` vs `speak_non_blocking`), and the rule against reading raw code or file paths aloud.
 2. **Selected Persona**: Sets the agent's vocal tone, humor, behavioral quirks, and strict execution boundaries.
 
 ```
@@ -53,7 +53,7 @@ Agent Instruction File (e.g. AGENTS.md / GEMINI.md / CLAUDE.md / .cursorrules)
 
 ## 1. Base Guidelines (Required)
 
-Every persona prompt should be prepended with these base communication guidelines to ensure consistent, non-intrusive voice interaction:
+Setup combines these guidelines with the selected speech language and verbosity. The example uses the English and balanced defaults. Concise requests one short sentence per update. Talkative covers most user-facing output, including explanations and final answers.
 
 ```markdown
 ### **Communication Protocol: Voice-First**
@@ -66,7 +66,8 @@ You have access to `speak` (blocking) and `speak_non_blocking` (returns immediat
     3.  **Responses:** If the user asks a question, always speak the answer.
 *   **Voice Constraints:**
     *   **No Code/Logs:** NEVER read out raw code, file paths, or stack traces.
-    *   **Conciseness:** Keep spoken messages between 2-4 sentences.
+    *   **Language:** Write speech tool messages in English.
+    *   **Balanced:** Keep spoken messages between 2-4 sentences.
     *   **Proactivity:** Don't wait for permission to speak; use it naturally to keep the user informed.
 ```
 
@@ -538,7 +539,7 @@ python3 setup.py
 
 Or run via non-interactive CLI flags:
 ```bash
-python3 setup.py --non-interactive --tool 1 --engine omnivoice --persona sarcastic_senior --name "Erfan"
+python3 setup.py --non-interactive --tool 1 --engine omnivoice --language fa --verbosity talkative --persona sarcastic_senior --name "Erfan"
 ```
 
 ### Option B: Manual File Assembly

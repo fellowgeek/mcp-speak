@@ -16,10 +16,13 @@ import queue
 import tempfile
 import threading
 import subprocess
+from concurrent.futures import Future
 from pathlib import Path
 from typing import Optional, Dict, Any, List
 
 from mcp.server.fastmcp import FastMCP
+
+from speech_preferences import LANGUAGES, VERBOSITY, installed_say_voices, speech_guidance
 
 SCRIPT_DIR = Path(__file__).parent.resolve()
 CONFIG_FILE = SCRIPT_DIR / "config.json"
@@ -72,7 +75,7 @@ def split_into_chunks(text: str, min_chars: int = 60, max_chars: int = 240) -> L
     masked = re.sub(r"\b([A-Z])\.", rf"\1{placeholder}", masked)
 
     # Split into raw sentences on punctuation or newlines
-    raw_sentences = re.split(r'(?<=[.!?])\s+|(?<=[.!?]["\'”’\)\]])\s+|\n+', masked)
+    raw_sentences = re.split(r'(?<=[.!?؟।])\s+|(?<=[.!?؟।]["\'”’\)\]])\s+|(?<=[。！？])\s*|\n+', masked)
     raw_sentences = [s.replace(placeholder, ".").strip() for s in raw_sentences if s.strip()]
 
     # If any single sentence exceeds max_chars, split on clause boundaries
@@ -138,6 +141,8 @@ def split_into_chunks(text: str, min_chars: int = 60, max_chars: int = 240) -> L
 
 DEFAULT_CONFIG: Dict[str, Any] = {
     "engine": "omnivoice",
+    "language": "en",
+    "verbosity": "balanced",
     "persona": "agent_smith",
     "device": "auto",
     "voices_dir": "voices",
@@ -248,17 +253,28 @@ def load_config() -> Dict[str, Any]:
         except ValueError:
             pass
 
+    for key, choices in (("language", LANGUAGES), ("verbosity", VERBOSITY)):
+        if config[key] not in choices:
+            raise ValueError(f"Unsupported {key} in config.json: {config[key]!r}")
     return config
 
 
 class SayEngine:
     """Fallback TTS engine using native macOS 'say' command."""
 
+    def __init__(self, language="en"):
+        self.language = language
+        self.voice = None
+
     def speak(self, message: str) -> None:
         if is_in_meeting():
             print("[mcp-speak] In meeting ('active' in ~/.in-meeting). Skipping speech.", file=sys.stderr)
             return
-        subprocess.run(["say", message], check=True)
+        if self.voice is None:
+            self.voice = installed_say_voices().get(self.language)
+        if self.voice is None:
+            raise RuntimeError(f"No installed macOS voice for {LANGUAGES[self.language]}. Install one or select OmniVoice.")
+        subprocess.run(["say", "-v", self.voice, "--", message], check=True)
 
 
 class OmniVoiceEngine:
@@ -269,7 +285,7 @@ class OmniVoiceEngine:
         self.model = None
         self.device = None
         self._lock = threading.Lock()
-        self._fallback_say = SayEngine()
+        self._fallback_say = SayEngine(config.get("language", "en"))
         self._voice_clone_prompts: Dict[str, Any] = {}
 
     def _resolve_device(self) -> str:
@@ -397,12 +413,14 @@ class OmniVoiceEngine:
         if voice_clone_prompt is not None:
             audios = model.generate(
                 text=text,
+                language=self.config.get("language", "en"),
                 voice_clone_prompt=voice_clone_prompt,
                 speed=speed,
             )
         else:
             audios = model.generate(
                 text=text,
+                language=self.config.get("language", "en"),
                 instruct=instruct,
                 speed=speed,
             )
@@ -596,9 +614,10 @@ config = load_config()
 if config.get("engine", "omnivoice").lower() == "omnivoice":
     engine = OmniVoiceEngine(config)
 else:
-    engine = SayEngine()
+    engine = SayEngine(config["language"])
 
-mcp = FastMCP("MacOS-Voice")
+guidance = speech_guidance(config["language"], config["verbosity"])
+mcp = FastMCP("MacOS-Voice", instructions=guidance)
 
 # Thread-safe queue for speech requests to guarantee strict sequential playback
 speech_queue: queue.Queue = queue.Queue()
@@ -610,17 +629,19 @@ def speech_worker():
     Guarantees no two speech outputs ever overlap.
     """
     while True:
-        message, event = speech_queue.get()
+        message, completion = speech_queue.get()
         try:
             if is_in_meeting():
                 print("[mcp-speak] In meeting ('active' in ~/.in-meeting). Skipping queued speech.", file=sys.stderr)
             else:
                 engine.speak(message)
+            if completion is not None:
+                completion.set_result(None)
         except Exception as e:
+            if completion is not None:
+                completion.set_exception(e)
             print(f"[mcp-speak] Speech worker error: {e}", file=sys.stderr)
         finally:
-            if event:
-                event.set()
             speech_queue.task_done()
 
 
@@ -629,21 +650,21 @@ worker_thread = threading.Thread(target=speech_worker, daemon=True)
 worker_thread.start()
 
 
-@mcp.tool()
+@mcp.tool(description="Speak aloud and wait for playback. " + guidance)
 def speak(message: str) -> str:
     """
     Speaks the provided message aloud using neural Voice Design or macOS say.
     Blocking: waits until playback has completely finished before returning.
     """
-    event = threading.Event()
-    speech_queue.put((message, event))
+    completion = Future()
+    speech_queue.put((message, completion))
 
     # Wait for sequential speech worker to finish speaking this message
-    event.wait()
+    completion.result()
     return f"Finished speaking: {message}"
 
 
-@mcp.tool()
+@mcp.tool(description="Queue speech for sequential playback and return immediately. " + guidance)
 def speak_non_blocking(message: str) -> str:
     """
     Speaks the provided message aloud using neural Voice Design or macOS say.
