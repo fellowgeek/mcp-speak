@@ -471,11 +471,5 @@ def main():
         print(f"  codex mcp add voice -- {run_sh_path}")
     print("--------------------------------------------------\n")
 
-    print("Downloading missing voice samples and transcripts...", flush=True)
-    try:
-        subprocess.run(["bash", "dl.sh"], cwd=VOICES_DIR, check=True)
-    except (OSError, subprocess.CalledProcessError) as error:
-        print(f"Warning: Voice download failed ({error}). Retry with bash \"{VOICES_DIR / 'dl.sh'}\".", file=sys.stderr)
-
 if __name__ == "__main__":
     main()
